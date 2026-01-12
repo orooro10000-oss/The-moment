@@ -17,10 +17,12 @@
       ::-webkit-scrollbar { width: 6px; height: 6px; }
       ::-webkit-scrollbar-track { background: #1e293b; }
       ::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
+      
       .app-loader {
         display: flex; flex-direction: column; align-items: center; justify-content: center;
         height: 100vh; width: 100vw; background-color: #0f172a; color: white;
         transition: opacity 0.5s ease-out;
+        position: fixed; top: 0; left: 0; z-index: 9999;
       }
       .loader-spinner {
         width: 48px; height: 48px;
@@ -28,48 +30,82 @@
         border-radius: 50%; display: inline-block;
         animation: rotation 1s linear infinite; margin-bottom: 24px;
       }
+      .error-details {
+        margin-top: 20px;
+        padding: 10px;
+        background: rgba(239, 68, 68, 0.1);
+        border: 1px solid rgba(239, 68, 68, 0.3);
+        border-radius: 8px;
+        color: #fca5a5;
+        font-family: monospace;
+        font-size: 0.8rem;
+        max-width: 90%;
+        display: none;
+      }
       @keyframes rotation { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+      
       @media print {
         body { background-color: white !important; color: black !important; overflow: visible !important; }
-        aside, .no-print { display: none !important; }
+        aside, .no-print, .app-loader { display: none !important; }
         main { margin: 0 !important; width: 100% !important; }
       }
     </style>
   <script type="importmap">
 {
   "imports": {
+    "react": "https://esm.sh/react@^19.2.3",
     "react-dom/": "https://esm.sh/react-dom@^19.2.3/",
     "react/": "https://esm.sh/react@^19.2.3/",
-    "react": "https://esm.sh/react@^19.2.3",
     "lucide-react": "https://esm.sh/lucide-react@^0.562.0"
   }
 }
 </script>
 </head>
   <body>
-    <div id="root">
-      <div class="app-loader" id="loader">
+    <div id="root"></div>
+    
+    <div class="app-loader" id="loader">
         <span class="loader-spinner"></span>
         <h2 id="loader-text" style="font-weight: 700; font-size: 1.5rem;">جاري تهيئة النظام...</h2>
         <p id="loader-sub" style="color: #64748b; margin-top: 10px; font-size: 0.9rem;">تحضير الوحدات البرمجية</p>
-      </div>
+        <div id="error-details" class="error-details"></div>
     </div>
 
     <!-- Smart In-Browser Builder Script -->
     <script>
-      (async function() {
+      window.addEventListener('load', async function() {
         const loaderText = document.getElementById('loader-text');
         const loaderSub = document.getElementById('loader-sub');
+        const errorDetails = document.getElementById('error-details');
         
+        const showError = (msg, detail) => {
+            if(loaderText) {
+                loaderText.textContent = msg;
+                loaderText.style.color = "#ef4444";
+            }
+            if(loaderSub) loaderSub.style.display = 'none';
+            if(errorDetails) {
+                errorDetails.style.display = 'block';
+                errorDetails.textContent = detail;
+            }
+            document.querySelector('.loader-spinner').style.borderColor = '#ef4444';
+        };
+
+        // 0. Ensure Babel is loaded
+        if (typeof Babel === 'undefined') {
+            showError("خطأ جسيم", "لم يتم تحميل مكتبة Babel. تحقق من الاتصال بالإنترنت.");
+            return;
+        }
+
         // 1. Define Dependencies (External Modules)
         const dependencies = {
           "react": "https://esm.sh/react@18.2.0",
+          "react-dom": "https://esm.sh/react-dom@18.2.0",
           "react-dom/client": "https://esm.sh/react-dom@18.2.0/client",
-          "lucide-react": "https://esm.sh/lucide-react@0.263.1"
+          "lucide-react": "https://esm.sh/lucide-react@0.292.0"
         };
 
-        // 2. Define Local Files Structure (The Virtual Filesystem)
-        // We explicitly map the import path to the physical file path
+        // 2. Define Local Files Structure
         const localModules = [
           { importPath: './types', filePath: './types.ts' },
           { importPath: './utils', filePath: './utils.ts' },
@@ -82,7 +118,7 @@
           { importPath: './components/StationCard', filePath: './components/StationCard.tsx' },
           { importPath: './components/Sidebar', filePath: './components/Sidebar.tsx' },
           { importPath: './App', filePath: './App.tsx' },
-          { importPath: './index', filePath: './index.tsx' } // Entry point
+          { importPath: './index', filePath: './index.tsx' }
         ];
 
         try {
@@ -90,28 +126,37 @@
           const blobMap = {};
 
           for (const mod of localModules) {
-            if(loaderSub) loaderSub.textContent = `جاري معالجة: ${mod.filePath}`;
+            if(loaderSub) loaderSub.textContent = `جاري معالجة: ${mod.importPath.replace('./', '')}`;
             
             const response = await fetch(mod.filePath);
-            if (!response.ok) throw new Error(`Failed to fetch ${mod.filePath}`);
+            if (!response.ok) {
+                throw new Error(`File not found: ${mod.filePath} (${response.status})`);
+            }
             const tsCode = await response.text();
 
             // Transpile using Babel
-            const transpiled = Babel.transform(tsCode, {
-              presets: ['react', 'typescript'],
-              filename: mod.filePath,
-              sourceMaps: 'inline'
-            }).code;
+            const isTsx = mod.filePath.endsWith('.tsx');
+            const presets = isTsx ? ['react', 'typescript'] : ['typescript'];
 
-            // Create Blob URL (Virtual File)
-            const blob = new Blob([transpiled], { type: 'application/javascript' });
-            blobMap[mod.importPath] = URL.createObjectURL(blob);
+            try {
+                const transpiled = Babel.transform(tsCode, {
+                  presets: presets,
+                  filename: mod.filePath,
+                  sourceMaps: 'inline'
+                }).code;
+
+                // Create Blob URL
+                const blob = new Blob([transpiled], { type: 'application/javascript' });
+                blobMap[mod.importPath] = URL.createObjectURL(blob);
+            } catch (babelErr) {
+                throw new Error(`Syntax Error in ${mod.filePath}: ${babelErr.message}`);
+            }
           }
 
           // 4. Construct Import Map
           const imports = { ...dependencies, ...blobMap };
           
-          // Inject Import Map
+          // Inject Import Map (Only once!)
           const mapScript = document.createElement('script');
           mapScript.type = "importmap";
           mapScript.textContent = JSON.stringify({ imports });
@@ -120,22 +165,36 @@
           // 5. Launch Application
           if(loaderText) loaderText.textContent = "جاري التشغيل...";
           
-          // Import the entry point (index)
+          // Small delay to ensure importmap is processed by browser
+          await new Promise(r => setTimeout(r, 50));
+
           const moduleScript = document.createElement('script');
           moduleScript.type = 'module';
-          // We import using the mapped name './index'
-          moduleScript.textContent = `import '${blobMap['./index']}';`; 
+          // We import the blob URL mapped to ./index
+          moduleScript.textContent = `
+            import '${blobMap['./index']}';
+            // Remove loader when React takes over
+            setTimeout(() => {
+                const loader = document.getElementById('loader');
+                if(loader) {
+                    loader.style.opacity = '0';
+                    setTimeout(() => loader.style.display = 'none', 500);
+                }
+            }, 500);
+          `; 
+          
+          // Handle module execution errors
+          moduleScript.onerror = (e) => {
+              throw new Error("Failed to execute main module. Check console.");
+          };
+          
           document.body.appendChild(moduleScript);
 
         } catch (error) {
-          console.error("Build Error:", error);
-          if(loaderText) {
-            loaderText.textContent = "خطأ في النظام";
-            loaderText.style.color = "#ef4444";
-          }
-          if(loaderSub) loaderSub.textContent = "تأكد من تشغيل الملف عبر خادم محلي (Localhost)";
+          console.error("System Build Error:", error);
+          showError("فشل تحميل النظام", error.message);
         }
-      })();
+      });
     </script>
   </body>
 </html>
