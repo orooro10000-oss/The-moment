@@ -9,20 +9,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "lucide-react": "^0.562.0",
-    "react": "^19.2.3",
     "react-dom": "^19.2.3",
-    "./App": "latest",
-    "./types": "latest",
-    "./utils": "latest",
-    "./components/Sidebar": "latest",
-    "./components/StationCard": "latest",
-    "./components/CheckoutModal": "latest",
-    "./components/EditSessionModal": "latest",
-    "./components/StationHistoryModal": "latest",
-    "./components/PartialPaymentModal": "latest",
-    "./components/AddDebtModal": "latest",
-    "./components/ConfirmModal": "latest"
+    "react": "^19.2.3",
+    "lucide-react": "^0.562.0"
   },
   "devDependencies": {
     "@types/node": "^22.14.0",
